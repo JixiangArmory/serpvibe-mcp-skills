@@ -1,16 +1,21 @@
 ---
 name: browser-env-manager
-description: Connect to the shared default Chrome or acquire named, temporary, and proxy-backed Chrome environments through the Browser Environment Manager HTTP/CDP service. Use for browser sessions, environment discovery, browser restarts, proxy rotation, and cleanup.
+description: [DEPRECATED — use $browser-pilot (:14096)] Connect to the shared default Chrome or acquire named, temporary, and proxy-backed Chrome environments through the Browser Environment Manager HTTP/CDP service. Use for browser sessions, environment discovery, browser restarts, proxy rotation, and cleanup.
 ---
 
 # Browser Environment Manager
+
+> **DEPRECATED**: Retired legacy Browser Environment Manager (`:6001`) has been superseded by **`$browser-pilot` (`http://127.0.0.1:14096`)**. Do NOT start or call `:6001`, `:6002`, or `:6003` in v4.0 workflows. Use [`$browser-pilot`](../browser-pilot/SKILL.md) instead.
 
 Use the bundled client. Paths below are relative to this skill directory; from
 another working directory, use the script's absolute path.
 
 ## Start the Local Service
 
-Before local browser work, ensure the service is ready with this idempotent command
+Before local browser work, check readiness first (`python scripts/browser_env_manager.py ready`).
+On Linux hosts where `browser-env-manager.service` is managed by `systemd`, the
+service runs continuously on `http://127.0.0.1:6001` (from `/data/code/browser-env-manager`).
+On macOS hosts, ensure the background service is ready with this idempotent command
 (it can be called from any directory):
 
 ```bash
@@ -62,8 +67,26 @@ python scripts/browser_env_manager.py show daily
 ```
 
 Creation saves a stopped environment. Later start/acquire uses its saved
-configuration. `configure` changes only supplied fields; `--direct` clears the
-proxy. See [administration.md](references/administration.md) for all operations.
+configuration. `configure` changes only supplied fields. Use `--direct` to clear
+the proxy. Set window focus through the create or update HTTP endpoint's
+`allow_focus` field. New environments inherit the service's runtime profile,
+including `native` when configured. Use `show` to inspect the environment's saved
+profile. See [administration.md](references/administration.md) for the HTTP
+fields, runtime profile settings, and management commands.
+
+## Page lifetime and handoff
+
+When a supported CAPTCHA blocks authorized browser work, use
+`$browser-challenge-solver` with the existing tab (`target_id`) and follow its
+concurrent/serial connection handoff and 3-attempt ceiling before asking a human.
+
+Close the CDP connection when done; do not automatically close all created or
+adopted tabs in `finally`. Task pages have their own idle deadline (currently one
+hour), independent of lease expiry and service restart. For a CAPTCHA or human
+handoff, leave the target and form intact in a persistent `keep_open=true`
+environment. Verify the target before reporting it as available; use explicit
+page retention when the wait must exceed the configured idle deadline. See
+[page lifetime](references/api.md#page-lifetime-and-human-handoff).
 
 ## Other Browser Intents
 
@@ -79,7 +102,12 @@ python scripts/browser_env_manager.py stop daily
 Use `restart` only for a browser restart intent and `rotate` only for an IP
 replacement intent. With `--grant-file`, reload the replaced grant and connect
 using its new headers. With `--key`, no CDP connection is required or issued.
-Browser tasks do not call Proxy Manager separately.
+Explicit IP rotation takes priority over every connection to that environment.
+The service closes old connections and invalidates their tickets, preserves the
+profile, and admits new connections after rotation. Other callers acquire a new
+grant; the caller using `--grant-file` reloads its replaced grant. Ordinary
+restart still protects other callers. Browser tasks do not call Proxy Manager
+separately.
 
 Every non-default caller acquires its own connection; default callers share the
 stable service gateway. Always use the service-provided CDP endpoint rather than
